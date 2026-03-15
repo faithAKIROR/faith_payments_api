@@ -1,17 +1,33 @@
-from fastapi import APIRouter,HTTPException
+from fastapi import APIRouter, HTTPException
 from app.services.payment_service import PaymentService
-from app.repos.fake_payment_repo import FakePaymentRepository
 
-router=APIRouter()
+router = APIRouter()
+service = PaymentService(repo=None)  
 
-repo=FakePaymentRepository()
-service=PaymentService(repo)
+@router.post("/refunds")
+def create_refund(refund: dict):
+    payment_id = refund.get("paymentId")
+    amount = refund.get("amount")
 
-@router.post("/refunds",status_code=201)
-def refund(body:dict):
+    if payment_id is None or amount is None:
+        raise HTTPException(status_code=400, detail="Missing refund fields")
 
     try:
-        return service.refund(body["paymentId"],body["amount"])
+        return service.refund(payment_id, amount)
+    except ValueError as e:
+        msg = str(e)
+        if "exceeds" in msg:
+            raise HTTPException(status_code=422, detail=msg)
+        elif "Cannot refund" in msg:
+            raise HTTPException(status_code=409, detail=msg)
+        elif "Payment not found" in msg:
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=400, detail=msg)
 
-    except Exception as e:
-        raise HTTPException(status_code=400,detail=str(e))
+@router.get("/refunds/{refund_id}")
+def get_refund(refund_id: str):
+    refunds = service.repo.refunds
+    r = refunds.get(refund_id)
+    if not r:
+        raise HTTPException(status_code=404, detail="Refund not found")
+    return r
